@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Videos</title>
+<style>
+  :root{--bg:#fff;--fg:#1a1a1a;--muted:#6b6b6b;--line:#e4e4e4;--accent:#2457c5;--card:#f6f6f6}
+  @media (prefers-color-scheme:dark){:root{--bg:#141414;--fg:#eee;--muted:#9a9a9a;--line:#2a2a2a;--accent:#7aa2ff;--card:#1e1e1e}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  a{color:inherit;text-decoration:none}
+  header{position:sticky;top:0;z-index:20;display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--bg);border-bottom:1px solid var(--line)}
+  #menuBtn{background:none;border:0;padding:8px;cursor:pointer;display:grid;gap:5px}
+  #menuBtn span{display:block;width:24px;height:2px;background:var(--fg)}
+  .logo{font-weight:700;font-size:1.2rem}
+  form{margin-left:auto;display:flex;gap:6px}
+  input[type=search]{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);width:140px;max-width:40vw}
+  button.btn{padding:8px 12px;border:0;border-radius:6px;background:var(--accent);color:#fff;cursor:pointer}
+  button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  #drawer{position:fixed;top:0;left:0;bottom:0;width:260px;max-width:85vw;background:var(--bg);border-right:1px solid var(--line);transform:translateX(-100%);transition:transform .2s;z-index:30;overflow-y:auto;padding:16px}
+  #drawer.open{transform:none}
+  #drawer h2{margin:4px 0 12px;font-size:1rem}
+  #drawer a{display:block;padding:8px 6px;border-radius:6px}
+  #drawer a:hover{background:var(--card)}
+  #scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:25;display:none}
+  #scrim.show{display:block}
+  main{max-width:1200px;margin:0 auto;padding:16px}
+  h1{font-size:1.3rem;margin:0 0 14px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+  .card{background:var(--card);border-radius:8px;overflow:hidden}
+  .thumb{position:relative;aspect-ratio:16/9;background:#000}
+  .thumb img{width:100%;height:100%;object-fit:cover;display:block}
+  .dur{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);color:#fff;font-size:.75rem;padding:1px 6px;border-radius:4px}
+  .info{padding:8px 10px}
+  .info .t{font-size:.9rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .info small{color:var(--muted)}
+  .player{position:relative;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+  .player iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+  .tags a{background:var(--card);padding:3px 10px;border-radius:99px;font-size:.85rem}
+  .pager{display:flex;gap:10px;justify-content:center;margin:24px 0}
+  .pager button{padding:8px 16px;border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:6px;cursor:pointer}
+  .pager button:disabled{opacity:.4;cursor:default}
+  .msg{color:var(--muted);padding:40px 0;text-align:center}
+  #gate{position:fixed;inset:0;background:var(--bg);z-index:100;display:flex;align-items:center;justify-content:center;padding:20px;text-align:center}
+  #gate[hidden]{display:none}
+  #gate div{max-width:380px}
+  #gate .row{display:flex;gap:10px;justify-content:center;margin-top:16px}
+  #gate a{padding:8px 16px;border:1px solid var(--line);border-radius:6px}
+  @media (prefers-reduced-motion:reduce){#drawer{transition:none}}
+</style>
+</head>
+<body>
+
+<div id="gate" hidden>
+  <div>
+    <h1>Adults only</h1>
+    <p>This site contains adult content. You must be 18 or older (or the legal age in your location) to enter.</p>
+    <div class="row">
+      <button class="btn" id="enter">I am 18 or older</button>
+      <a href="https://www.google.com">Leave</a>
+    </div>
+  </div>
+</div>
+
+<header>
+  <button id="menuBtn" aria-label="Open categories" aria-expanded="false"><span></span><span></span><span></span></button>
+  <a class="logo" href="#/">Videos</a>
+  <form id="searchForm"><input type="search" id="q" placeholder="Search" aria-label="Search"><button class="btn" type="submit">Go</button></form>
+</header>
+
+<nav id="drawer" aria-label="Categories"><h2>Categories</h2><div id="cats"></div></nav>
+<div id="scrim"></div>
+
+<main id="app"></main>
+
+<script>
+const API = "https://www.eporner.com/api/v2/video/";
+const CATEGORIES = ["Amateur","Anal","Asian","BBW","Big Ass","Big Tits","Blonde","Blowjob","Brunette","Creampie","Cumshot","Ebony","Fetish","Gangbang","Hardcore","Hentai","Latina","Lesbian","Masturbation","Mature","MILF","Orgasm","Outdoor","POV","Redhead","Threesome","Vintage"];
+
+const $ = s => document.querySelector(s);
+const app = $("#app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// Age gate
+try { if (!sessionStorage.getItem("age-ok")) $("#gate").hidden = false; } catch { $("#gate").hidden = false; }
+$("#enter").onclick = () => { $("#gate").hidden = true; try { sessionStorage.setItem("age-ok","1"); } catch {} };
+
+// Drawer
+const drawer = $("#drawer"), scrim = $("#scrim"), menuBtn = $("#menuBtn");
+function toggleMenu(open){
+  drawer.classList.toggle("open", open);
+  scrim.classList.toggle("show", open);
+  menuBtn.setAttribute("aria-expanded", open);
+}
+menuBtn.onclick = () => toggleMenu(!drawer.classList.contains("open"));
+scrim.onclick = () => toggleMenu(false);
+document.addEventListener("keydown", e => { if (e.key === "Escape") toggleMenu(false); });
+$("#cats").innerHTML = CATEGORIES.map(c => `<a href="#/category/${encodeURIComponent(c)}">${esc(c)}</a>`).join("");
+drawer.addEventListener("click", e => { if (e.target.closest("a")) toggleMenu(false); });
+
+$("#searchForm").onsubmit = e => {
+  e.preventDefault();
+  const v = $("#q").value.trim();
+  if (v) location.hash = "#/search/" + encodeURIComponent(v);
+};
+
+// Routing: #/ | #/category/Name[/page] | #/search/term[/page] | #/video/ID
+function route(){
+  const parts = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  window.scrollTo(0,0);
+  if (parts[0] === "video" && parts[1]) return showVideo(parts[1]);
+  if (parts[0] === "category" && parts[1]) return showList(parts[1], parts[1], +parts[2] || 1, "category");
+  if (parts[0] === "search" && parts[1]) return showList(parts[1], `Results for “${parts[1]}”`, +parts[2] || 1, "search");
+  return showList("", "Top videos this week", 1, "home");
+}
+window.addEventListener("hashchange", route);
+
+// Set this to your own proxy (e.g. a Cloudflare Worker) for reliable production use.
+const MY_PROXY = ""; // e.g. "https://my-worker.example.workers.dev/?url="
+const ROUTES = [
+  u => u,
+  ...(MY_PROXY ? [u => MY_PROXY + encodeURIComponent(u)] : []),
+  u => "https://corsproxy.io/?url=" + encodeURIComponent(u),
+  u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u)
+];
+
+const cache = new Map();
+let preferred = 0;           // index of the route that worked last
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function api(path){
+  if (cache.has(path)) return cache.get(path);
+  const target = API + path;
+  let lastErr;
+  // Try the last working route first, then the others; do two rounds with a pause (helps with rate limits).
+  const order = ROUTES.map((_, i) => i).sort((a, b) => (a === preferred ? -1 : b === preferred ? 1 : a - b));
+  for (let round = 0; round < 2; round++){
+    for (const i of order){
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      try {
+        const r = await fetch(ROUTES[i](target), { signal: ctrl.signal });
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        const data = await r.json();
+        preferred = i;
+        cache.set(path, data);
+        return data;
+      } catch (e) {
+        lastErr = e;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    if (round === 0) await sleep(1500);
+  }
+  throw new Error(lastErr && lastErr.name === "AbortError" ? "the request timed out" : (lastErr?.message || "network error"));
+}
+
+// Ignore results from older navigations that finish after a newer one started.
+let navId = 0;
+
+async function showList(query, title, page, kind){
+  const my = ++navId;
+  document.title = title + " – Videos";
+  app.innerHTML = `<h1>${esc(title)}</h1><p class="msg">Loading…</p>`;
+  try {
+    const order = kind === "home" ? "top-weekly" : "top-weekly";
+    const data = await api(`search/?query=${encodeURIComponent(query || "all")}&per_page=24&page=${page}&thumbsize=big&order=${order}&format=json`);
+    if (my !== navId) return;
+    const vids = data.videos || [];
+    if (!vids.length){ app.innerHTML = `<h1>${esc(title)}</h1><p class="msg">No videos found.</p>`; return; }
+    const base = kind === "home" ? "#/page" : `#/${kind}/${encodeURIComponent(query)}`;
+    app.innerHTML = `<h1>${esc(title)}</h1>
+      <div class="grid">${vids.map(v => `
+        <a class="card" href="#/video/${esc(v.id)}">
+          <div class="thumb"><img loading="lazy" src="${esc(v.default_thumb?.src)}" alt=""><span class="dur">${esc(v.length_min)}</span></div>
+          <div class="info"><div class="t">${esc(v.title)}</div><small>${Number(v.views).toLocaleString()} views</small></div>
+        </a>`).join("")}</div>
+      <div class="pager">
+        <button id="prev" ${page<=1?"disabled":""}>Previous</button>
+        <button id="next" ${page>=(data.total_pages||1)?"disabled":""}>Next</button>
+      </div>`;
+    const go = p => { if (kind === "home") { showList("", title, p, kind); window.scrollTo(0,0); } else location.hash = `${base}/${p}`; };
+    $("#prev").onclick = () => go(page-1);
+    $("#next").onclick = () => go(page+1);
+  } catch (err){
+    if (my !== navId) return;
+    app.innerHTML = `<h1>${esc(title)}</h1><p class="msg">Couldn't load videos: ${esc(err.message)}. Check your connection and try again.</p>`;
+  }
+}
+
+async function showVideo(id){
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) { app.innerHTML = `<p class="msg">Invalid video link.</p>`; return; }
+  const my = ++navId;
+  app.innerHTML = `<p class="msg">Loading…</p>`;
+  let v = null;
+  try { v = await api(`id/?id=${encodeURIComponent(id)}&thumbsize=big&format=json`); } catch {}
+  if (my !== navId) return;
+  const title = v?.title || "Video";
+  document.title = title + " – Videos";
+  const tags = (v?.keywords || "").split(",").map(t => t.trim()).filter(Boolean).slice(0,15);
+  app.innerHTML = `
+    <div class="player"><iframe src="https://www.eporner.com/embed/${encodeURIComponent(id)}" allowfullscreen loading="lazy" title="${esc(title)}"></iframe></div>
+    <h1 style="margin-top:14px">${esc(title)}</h1>
+    ${v ? `<small style="color:var(--muted)">${Number(v.views).toLocaleString()} views · ${esc(v.length_min)}</small>` : ""}
+    <div class="tags">${tags.map(t => `<a href="#/search/${encodeURIComponent(t)}">${esc(t)}</a>`).join("")}</div>
+    <a href="#/" style="color:var(--accent)">Back to videos</a>`;
+}
+
+route();
+</script>
+</body>
+</html>
